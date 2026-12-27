@@ -1,10 +1,11 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useSearchParams } from 'next/navigation'
 import type { Order, Payment } from '@/lib/database.types'
-import { formatCurrency, formatDate, PAYMENT_STATUS_CONFIG } from '@/lib/utils'
+import { formatCount, formatCurrency, formatDate, PAYMENT_STATUS_CONFIG } from '@/lib/utils'
+import { useServerState } from '@/lib/use-server-state'
 import { useDebounce } from '@/lib/use-debounce'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -20,9 +21,10 @@ import { Select } from '@/components/ui/select'
 import { useToast } from '@/components/ui/toast'
 import { processCardPayment, reviewTransferPayment, submitTransferVoucher } from '@/actions/payments'
 import { createClient } from '@/lib/supabase/client'
+import { newVoucherPath, VOUCHER_MAX_BYTES, VOUCHER_TYPES } from '@/lib/voucher'
 import { CreditCard, Building2, Receipt } from 'lucide-react'
 
-interface PendingOrder extends Pick<Order, 'id' | 'total_amount' | 'status' | 'client_id' | 'created_at'> {}
+type PendingOrder = Pick<Order, 'id' | 'total_amount' | 'status' | 'client_id' | 'created_at'>
 
 interface PaymentsClientProps {
   initialPayments: Payment[]
@@ -39,7 +41,7 @@ export function PaymentsClient({ initialPayments, pendingOrders, isAdmin, userId
   const prefillOrderId = params.get('order_id') ?? ''
   const prefillAmount  = params.get('amount')   ?? ''
 
-  const [payments, setPayments]   = useState(initialPayments)
+  const [payments, setPayments]   = useServerState(initialPayments)
   const [search, setSearch]       = useState('')
   const [statusFilter, setStatus] = useState('all')
   const [payModal, setPayModal]   = useState(!!prefillOrderId)
@@ -49,9 +51,6 @@ export function PaymentsClient({ initialPayments, pendingOrders, isAdmin, userId
   const [amount, setAmount]       = useState(prefillAmount)
   const [page, setPage]           = useState(1)
   const { show, ToastComponent }  = useToast()
-
-  // Sync with server data after router.refresh()
-  useEffect(() => { setPayments(initialPayments) }, [initialPayments])
 
   // Confirm reject dialog
   const [rejectTarget, setRejectTarget] = useState<string | null>(null)
@@ -91,13 +90,18 @@ export function PaymentsClient({ initialPayments, pendingOrders, isAdmin, userId
     return val.replace(/\D/g, '').slice(0, 16).replace(/(.{4})/g, '$1 ').trim()
   }
 
+  function formatExpiry(val: string) {
+    const digits = val.replace(/\D/g, '').slice(0, 4)
+    return digits.length > 2 ? `${digits.slice(0, 2)}/${digits.slice(2)}` : digits
+  }
+
   // ── Process card payment ───────────────────────────────────────────────
   async function handleCardPayment(e: React.FormEvent) {
     e.preventDefault()
     if (!orderId || !amount) { show('Selecciona un pedido.', 'error'); return }
     setLoading(true)
     const result = await processCardPayment({
-      order_id: orderId, amount: parseFloat(amount),
+      order_id: orderId,
       card_number: card.number, card_holder: card.holder,
       expiry: card.expiry, cvv: card.cvv,
     })
@@ -119,32 +123,29 @@ export function PaymentsClient({ initialPayments, pendingOrders, isAdmin, userId
     if (!orderId || !amount)  { show('Selecciona un pedido.', 'error'); return }
     if (!reference)           { show('Ingresa la referencia bancaria.', 'error'); return }
     if (!voucherFile)         { show('Selecciona el comprobante.', 'error'); return }
+    if (!VOUCHER_TYPES.includes(voucherFile.type)) { show('El comprobante debe ser JPG, PNG, WebP o PDF.', 'error'); return }
+    if (voucherFile.size > VOUCHER_MAX_BYTES)      { show('El comprobante no puede pasar de 10 MB.', 'error'); return }
 
+    // 1. El archivo va a la carpeta del cliente; solo él y el administrador pueden verlo.
     setUploading(true)
-
-    // 1. Upload voucher to Supabase Storage
-    const supabase = createClient()
-    const fileName = `${userId}/${Date.now()}-${voucherFile.name}`
-    const { error: uploadError } = await supabase.storage
+    const voucherPath = newVoucherPath(userId, voucherFile.type)
+    const { error: uploadError } = await createClient().storage
       .from('vouchers')
-      .upload(fileName, voucherFile)
+      .upload(voucherPath, voucherFile)
+    setUploading(false)
 
     if (uploadError) {
-      show('Error al subir el comprobante: ' + uploadError.message, 'error')
-      setUploading(false)
+      console.error('No se pudo subir el comprobante', uploadError)
+      show('No se pudo subir el comprobante. Intenta de nuevo.', 'error')
       return
     }
 
-    const { data: urlData } = supabase.storage.from('vouchers').getPublicUrl(fileName)
-    setUploading(false)
-
-    // 2. Actually register the payment in the DB ← THE CRITICAL FIX
+    // 2. Con el archivo arriba, se registra el pago para revisión.
     setLoading(true)
     const result = await submitTransferVoucher({
-      order_id:    orderId,
-      amount:      parseFloat(amount),
-      reference:   reference,
-      voucher_url: urlData.publicUrl,
+      order_id:     orderId,
+      reference:    reference,
+      voucher_path: voucherPath,
     })
     setLoading(false)
 
@@ -168,10 +169,11 @@ export function PaymentsClient({ initialPayments, pendingOrders, isAdmin, userId
 
   async function handleReject() {
     if (!rejectTarget) return
-    const result = await reviewTransferPayment(rejectTarget, 'rejected', undefined)
+    const paymentId = rejectTarget
+    const result = await reviewTransferPayment(paymentId, 'rejected', undefined)
     setRejectTarget(null)
     if (!result.success) { show(result.error, 'error'); return }
-    setPayments(ps => ps.map(p => p.id === rejectTarget ? { ...p, status: 'rejected' } : p))
+    setPayments(ps => ps.map(p => p.id === paymentId ? { ...p, status: 'rejected' } : p))
     show('Pago rechazado.', 'info')
   }
 
@@ -194,7 +196,7 @@ export function PaymentsClient({ initialPayments, pendingOrders, isAdmin, userId
       <div className="flex items-center justify-between mb-6">
         <div>
           <h1 className="text-2xl font-bold text-white">Pagos</h1>
-          <p className="text-slate-400 text-sm mt-0.5">{payments.length} transacciones</p>
+          <p className="text-slate-400 text-sm mt-0.5">{formatCount(payments.length, 'transacción', 'transacciones')}</p>
         </div>
         <Button id="btn-new-payment" onClick={() => setPayModal(true)}>
           + Realizar Pago
@@ -272,7 +274,7 @@ export function PaymentsClient({ initialPayments, pendingOrders, isAdmin, userId
                       {payment.status === 'pending' && payment.method === 'transfer' && (
                         <div className="flex items-center justify-end gap-2">
                           {payment.voucher_url && (
-                            <a href={payment.voucher_url} target="_blank" rel="noreferrer">
+                            <a href={`/dashboard/payments/${payment.id}/comprobante`} target="_blank" rel="noreferrer">
                               <Button size="sm" variant="outline">Ver comprobante</Button>
                             </a>
                           )}
@@ -379,7 +381,7 @@ export function PaymentsClient({ initialPayments, pendingOrders, isAdmin, userId
                   <div className="grid grid-cols-2 gap-3">
                     <FormField label="Vencimiento" required>
                       <Input placeholder="MM/AA" maxLength={5} value={card.expiry}
-                        onChange={e => setCard(c => ({ ...c, expiry: e.target.value }))} required />
+                        onChange={e => setCard(c => ({ ...c, expiry: formatExpiry(e.target.value) }))} required />
                     </FormField>
                     <FormField label="CVV" required>
                       <Input placeholder="123" maxLength={4} type="password" value={card.cvv}
@@ -388,7 +390,7 @@ export function PaymentsClient({ initialPayments, pendingOrders, isAdmin, userId
                   </div>
                 </div>
                 <p className="text-xs text-slate-500 text-center">
-                  💡 Usar terminar en <code className="text-rose-400">0000</code> o <code className="text-rose-400">9999</code> simula rechazo.
+                  💡 Una tarjeta que termina en <code className="text-rose-400">0000</code> o <code className="text-rose-400">9999</code> simula un rechazo.
                 </p>
               </form>
             )}
@@ -403,7 +405,7 @@ export function PaymentsClient({ initialPayments, pendingOrders, isAdmin, userId
                 <FormField label="Comprobante (imagen/PDF)" required>
                   <Input
                     type="file"
-                    accept="image/*,.pdf"
+                    accept={VOUCHER_TYPES.join(',')}
                     onChange={e => setVoucherFile(e.target.files?.[0] ?? null)}
                     required
                     className="file:mr-3 file:rounded-lg file:border-0 file:bg-slate-700 file:text-slate-300 file:px-3 file:py-1.5 file:text-xs hover:file:bg-slate-600"

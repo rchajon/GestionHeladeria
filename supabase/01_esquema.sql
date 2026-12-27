@@ -1,6 +1,6 @@
 -- ============================================================
--- HELADOS ERP - SUPABASE SCHEMA
--- Run this SQL in your Supabase SQL Editor (Database > SQL Editor)
+-- ESQUEMA: tablas, índices, permisos de lectura y catálogo inicial
+-- Se ejecuta una sola vez, en el editor SQL de Supabase.
 -- ============================================================
 
 -- ─────────────────────────────────────────
@@ -317,37 +317,9 @@ create policy "production_update_admin"
   using (public.get_my_role() = 'admin');
 
 -- ─────────────────────────────────────────
--- 12. STORAGE BUCKET (for payment vouchers)
+-- 12. CATÁLOGO INICIAL
 -- ─────────────────────────────────────────
--- Run via Supabase Dashboard > Storage > New Bucket
--- OR via this SQL using the storage schema:
-insert into storage.buckets (id, name, public)
-values ('vouchers', 'vouchers', false)
-on conflict (id) do nothing;
-
--- Policy: clients can upload their own vouchers
-create policy "vouchers_upload_client"
-  on storage.objects for insert
-  with check (
-    bucket_id = 'vouchers'
-    and auth.uid() is not null
-  );
-
--- Policy: admins and owners can read vouchers
-create policy "vouchers_select"
-  on storage.objects for select
-  using (
-    bucket_id = 'vouchers'
-    and (
-      public.get_my_role() = 'admin'
-      or (storage.foldername(name))[1] = auth.uid()::text
-    )
-  );
-
--- ─────────────────────────────────────────
--- 13. SEED DATA (optional dev data)
--- ─────────────────────────────────────────
--- Insert sample products (run after creating your admin user)
+-- Bolsas de 10 a Q50. La existencia empieza en cero y se carga desde Producción.
 insert into public.products (name, description, flavor, price_per_unit, unit_label, stock, min_stock)
 values
   ('Helado de Coco',        'Sabor natural de coco',                    'Coco',         50.00, 'bolsa x10', 0, 10),

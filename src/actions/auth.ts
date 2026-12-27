@@ -2,52 +2,90 @@
 
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
+import { z } from 'zod'
 import { createClient, createAdminClient } from '@/lib/supabase/server'
-import type { ActionResult } from '@/lib/database.types'
 
-export async function signIn(formData: FormData): Promise<ActionResult> {
+const optional = z.string().trim().max(200).optional().transform((v) => v || null)
+
+const SignInSchema = z.object({
+  email:    z.string().trim().pipe(z.email('El correo no es válido.')),
+  password: z.string().min(1, 'Escribe tu contraseña.'),
+})
+
+const SignUpSchema = z.object({
+  email:         z.string().trim().pipe(z.email('El correo no es válido.')),
+  password:      z.string().min(8, 'La contraseña debe tener al menos 8 caracteres.'),
+  full_name:     z.string().trim().min(2, 'Escribe tu nombre completo.').max(120),
+  business_name: z.string().trim().min(2, 'Escribe el nombre del negocio.').max(120),
+  tax_id:        optional,
+  phone:         optional,
+})
+
+// Supabase responde en inglés; se traducen los casos que una persona puede resolver.
+const AUTH_ERRORS: Record<string, string> = {
+  invalid_credentials:        'El correo o la contraseña no son correctos.',
+  email_not_confirmed:        'Confirma tu correo antes de entrar.',
+  user_already_exists:        'Ya existe una cuenta con ese correo.',
+  email_exists:               'Ya existe una cuenta con ese correo.',
+  weak_password:              'La contraseña es muy débil. Usa una más larga.',
+  over_request_rate_limit:    'Demasiados intentos. Espera unos minutos.',
+  over_email_send_rate_limit: 'Demasiados intentos. Espera unos minutos.',
+}
+
+function authMessage(error: { code?: string; message: string }): string {
+  const known = AUTH_ERRORS[error.code ?? '']
+  if (!known) console.error('Error de autenticación', error)
+  return known ?? 'No se pudo completar. Intenta de nuevo.'
+}
+
+/** Lo que vuelve al formulario cuando algo falla: el motivo y lo escrito, sin la contraseña. */
+export type AuthFormState = { error: string; values: Record<string, string> } | null
+
+function failed(formData: FormData, error: string): AuthFormState {
+  const values = Object.fromEntries(
+    [...formData].filter(([key, value]) => typeof value === 'string' && key !== 'password' && !key.startsWith('$')),
+  ) as Record<string, string>
+  return { error, values }
+}
+
+export async function signIn(_state: AuthFormState, formData: FormData): Promise<AuthFormState> {
+  const parsed = SignInSchema.safeParse(Object.fromEntries(formData))
+  if (!parsed.success) return failed(formData, parsed.error.issues[0].message)
+
   const supabase = await createClient()
-  const email    = formData.get('email') as string
-  const password = formData.get('password') as string
-
-  const { error } = await supabase.auth.signInWithPassword({ email, password })
-  if (error) return { success: false, error: error.message }
+  const { error } = await supabase.auth.signInWithPassword(parsed.data)
+  if (error) return failed(formData, authMessage(error))
 
   revalidatePath('/', 'layout')
   redirect('/dashboard')
 }
 
-export async function signUp(formData: FormData): Promise<ActionResult> {
-  const supabase     = await createClient()
-  const email        = formData.get('email')         as string
-  const password     = formData.get('password')      as string
-  const fullName     = formData.get('full_name')     as string
-  const businessName = formData.get('business_name') as string | null
-  const taxId        = formData.get('tax_id')        as string | null
-  const phone        = formData.get('phone')         as string | null
+export async function signUp(_state: AuthFormState, formData: FormData): Promise<AuthFormState> {
+  const parsed = SignUpSchema.safeParse(Object.fromEntries(formData))
+  if (!parsed.success) return failed(formData, parsed.error.issues[0].message)
+  const { email, password, ...profile } = parsed.data
 
+  const supabase = await createClient()
   const { data, error } = await supabase.auth.signUp({ email, password })
-  if (error)      return { success: false, error: error.message }
-  if (!data.user) return { success: false, error: 'Registration failed. Please try again.' }
+  if (error)      return failed(formData, authMessage(error))
+  if (!data.user) return failed(formData, 'No se pudo crear la cuenta. Intenta de nuevo.')
 
-  // Use the admin client (service_role) to bypass RLS when creating the initial profile.
-  // The newly registered user does not yet have a confirmed session, so the anon client
-  // would be blocked by the RLS INSERT policy on profiles.
+  // Con confirmación de correo activa, Supabase no avisa que la cuenta ya existe:
+  // devuelve un usuario sin identidades. No hay que crear ni borrar nada en ese caso.
+  if (data.user.identities?.length === 0) {
+    return failed(formData, 'Ya existe una cuenta con ese correo.')
+  }
+
+  // La persona todavía no tiene sesión, así que el perfil se crea con la llave del servidor.
   const admin = createAdminClient()
-  const { error: profileError } = await admin.from('profiles').insert({
-    id:            data.user.id,
-    email,
-    full_name:     fullName,
-    business_name: businessName || null,
-    tax_id:        taxId  || null,
-    phone:         phone  || null,
-    role:          'client',
-  })
+  const { error: profileError } = await admin
+    .from('profiles')
+    .insert({ id: data.user.id, email, ...profile, role: 'client' })
 
   if (profileError) {
-    // Roll back: delete the auth user so the account doesn't become an orphan
-    await admin.auth.admin.deleteUser(data.user.id)
-    return { success: false, error: 'Error al crear perfil: ' + profileError.message }
+    console.error('No se pudo crear el perfil', profileError)
+    await admin.auth.admin.deleteUser(data.user.id)   // sin perfil, la cuenta quedaría inservible
+    return failed(formData, 'No se pudo crear la cuenta. Intenta de nuevo.')
   }
 
   revalidatePath('/', 'layout')

@@ -1,9 +1,10 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import type { Order, Product, Profile } from '@/lib/database.types'
-import { formatCurrency, formatDate, ORDER_STATUS_CONFIG } from '@/lib/utils'
+import { formatCount, formatCurrency, formatDate, ORDER_STATUS_CONFIG } from '@/lib/utils'
+import { useServerState } from '@/lib/use-server-state'
 import { useDebounce } from '@/lib/use-debounce'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -45,7 +46,6 @@ interface CartItem {
 interface OrdersClientProps {
   initialOrders: OrderRow[]
   products:      Product[]
-  clientId:      string
   isAdmin:       boolean
 }
 
@@ -54,18 +54,15 @@ const PAGE_SIZE = 10
 // ── Step types for the create order wizard ──────────────────────────────
 type WizardStep = 'products' | 'details'
 
-export function OrdersClient({ initialOrders, products, clientId, isAdmin }: OrdersClientProps) {
+export function OrdersClient({ initialOrders, products, isAdmin }: OrdersClientProps) {
   const router = useRouter()
 
-  const [orders, setOrders]         = useState(initialOrders)
+  const [orders, setOrders]         = useServerState(initialOrders)
   const [search, setSearch]         = useState('')
   const [statusFilter, setFilter]   = useState<string>('all')
   const [sortUrgency, setSortUrgency] = useState(false)
   const [page, setPage]             = useState(1)
   const [detailOrder, setDetail]    = useState<OrderRow | null>(null)
-
-  // Sync with server data after router.refresh()
-  useEffect(() => { setOrders(initialOrders) }, [initialOrders])
 
   // Create order wizard — restore cart from sessionStorage
   const [createOpen, setCreateOpen]   = useState(false)
@@ -163,10 +160,9 @@ export function OrdersClient({ initialOrders, products, clientId, isAdmin }: Ord
     if (cart.length === 0) { show('Agrega al menos un producto.', 'error'); return }
     setLoading(true)
     const result = await createOrder({
-      client_id:     clientId,
       notes:         notes || undefined,
       delivery_date: deliveryDate || undefined,
-      items: cart.map(i => ({ product_id: i.product.id, quantity: i.quantity, unit_price: i.product.price_per_unit })),
+      items: cart.map(i => ({ product_id: i.product.id, quantity: i.quantity })),
     })
     setLoading(false)
     if (!result.success) { show(result.error, 'error'); return }
@@ -179,10 +175,11 @@ export function OrdersClient({ initialOrders, products, clientId, isAdmin }: Ord
   // ── Cancel order ───────────────────────────────────────────────────────
   async function handleCancel() {
     if (!cancelTarget) return
-    const result = await cancelOrder(cancelTarget)
+    const orderId = cancelTarget
+    const result = await cancelOrder(orderId)
     setCancelTarget(null)
     if (!result.success) { show(result.error, 'error'); return }
-    setOrders(os => os.map(o => o.id === cancelTarget ? { ...o, status: 'cancelled' } : o))
+    setOrders(os => os.map(o => o.id === orderId ? { ...o, status: 'cancelled' } : o))
     show('Pedido cancelado.', 'success')
   }
 
@@ -215,7 +212,7 @@ export function OrdersClient({ initialOrders, products, clientId, isAdmin }: Ord
       <div className="flex items-center justify-between mb-6">
         <div>
           <h1 className="text-2xl font-bold text-white">Pedidos</h1>
-          <p className="text-slate-400 text-sm mt-0.5">{orders.length} pedidos en total</p>
+          <p className="text-slate-400 text-sm mt-0.5">{formatCount(orders.length, 'pedido', 'pedidos')} en total</p>
         </div>
         <Button id="btn-create-order" onClick={openCreate}>
           <Plus className="w-4 h-4" />

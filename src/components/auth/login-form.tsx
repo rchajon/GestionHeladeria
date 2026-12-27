@@ -1,29 +1,18 @@
 'use client'
 
-import { useState } from 'react'
-import { useRouter } from 'next/navigation'
+import { useActionState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { FormField } from '@/components/ui/label'
 import { signIn } from '@/actions/auth'
 
 export function LoginForm() {
-  const [error, setError]     = useState<string | null>(null)
-  const [loading, setLoading] = useState(false)
-  const router = useRouter()
-
-  async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault()
-    setError(null)
-    setLoading(true)
-    const formData = new FormData(e.currentTarget)
-    const result   = await signIn(formData)
-    setLoading(false)
-    if (result && !result.success) setError(result.error)
-  }
+  // Con action, el formulario se envía por POST aunque la página no haya terminado de cargar.
+  // Con onSubmit, en ese momento el navegador ponía la contraseña en la dirección.
+  const [state, formAction, pending] = useActionState(signIn, null)
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4">
+    <form action={formAction} className="space-y-4">
       <FormField label="Correo electrónico" required>
         <Input
           id="email"
@@ -31,6 +20,7 @@ export function LoginForm() {
           type="email"
           placeholder="tu@empresa.com"
           autoComplete="email"
+          defaultValue={state?.values.email}
           required
         />
       </FormField>
@@ -46,13 +36,13 @@ export function LoginForm() {
         />
       </FormField>
 
-      {error && (
-        <div className="rounded-xl bg-rose-500/10 border border-rose-500/30 px-4 py-3 text-sm text-rose-400">
-          {error}
+      {state && (
+        <div role="alert" className="rounded-xl bg-rose-500/10 border border-rose-500/30 px-4 py-3 text-sm text-rose-400">
+          {state.error}
         </div>
       )}
 
-      <Button type="submit" loading={loading} size="lg" className="w-full mt-2">
+      <Button type="submit" loading={pending} size="lg" className="w-full mt-2">
         Iniciar Sesión
       </Button>
 

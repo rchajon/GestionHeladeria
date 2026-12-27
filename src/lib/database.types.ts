@@ -1,5 +1,6 @@
 // ============================================================
-// Auto-generated TypeScript types from Supabase schema
+// Tipos de las tablas y de lo que reciben las acciones.
+// Se mantienen a mano: al cambiar supabase/*.sql hay que revisarlos.
 // ============================================================
 
 export type Json =
@@ -127,45 +128,17 @@ export interface DeliveryEvent {
   admin_name?: string   // enriched client-side
 }
 
-// ─── JOIN / VIEW TYPES ─────────────────────────────────────
-
-export interface OrderWithItems extends Order {
-  order_items: (OrderItem & { product: Product })[]
-  profile:     Profile
-}
-
-export interface PaymentWithOrder extends Payment {
-  order:   Order
-  profile: Profile
-}
-
-export interface ProductionRecordWithProduct extends ProductionRecord {
-  product: Product
-}
-
 // ─── FORM / MUTATION TYPES ────────────────────────────────
 
 export interface CreateOrderItem {
   product_id: string
   quantity:   number
-  unit_price: number
 }
 
 export interface CreateOrderPayload {
-  client_id:     string
   notes?:        string
   delivery_date?: string
   items:         CreateOrderItem[]
-}
-
-export interface CreatePaymentPayload {
-  order_id:           string
-  method:             PaymentMethod
-  amount:             number
-  card_last4?:        string
-  card_holder?:       string
-  voucher_url?:       string
-  voucher_reference?: string
 }
 
 export interface CreateProductionPayload {
@@ -173,19 +146,6 @@ export interface CreateProductionPayload {
   quantity:     number
   batch_notes?: string
   produced_at:  string
-}
-
-// ─── DASHBOARD STATS ──────────────────────────────────────
-
-export interface DashboardStats {
-  total_revenue:      number
-  total_orders:       number
-  orders_this_month:  number
-  revenue_this_month: number
-  top_products:       { product_id: string; name: string; total_sold: number; revenue: number }[]
-  top_clients:        { client_id: string; business_name: string; total_orders: number; total_spent: number }[]
-  orders_by_status:   { status: OrderStatus; count: number }[]
-  low_stock_products: Product[]
 }
 
 // ─── SUPABASE DATABASE TYPE MAP ────────────────────────────

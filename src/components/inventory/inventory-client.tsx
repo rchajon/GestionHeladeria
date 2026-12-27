@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import type { Product, InventoryMovement } from '@/lib/database.types'
-import { formatCurrency, formatDate } from '@/lib/utils'
+import { formatCount, formatCurrency, formatDate } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { FormField } from '@/components/ui/label'
@@ -11,6 +11,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogBody, DialogFoo
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell, TableEmpty } from '@/components/ui/table'
 import { Pagination } from '@/components/ui/pagination'
 import { SearchInput } from '@/components/ui/search-input'
+import { StatTile } from '@/components/ui/stat-tile'
 import { useToast } from '@/components/ui/toast'
 import { addInventoryAdjustment } from '@/actions/inventory'
 import { TrendingUp, TrendingDown, Sliders, Plus, History, AlertTriangle } from 'lucide-react'
@@ -41,6 +42,7 @@ const REF_LABELS: Record<string, string> = {
   order_cancellation: 'Cancelación',
   production:         'Producción',
   manual_adjustment:  'Ajuste manual',
+  initial_stock:      'Existencia inicial',
 }
 
 export function InventoryClient({ products, movements }: InventoryClientProps) {
@@ -99,7 +101,7 @@ export function InventoryClient({ products, movements }: InventoryClientProps) {
         <div className="flex items-center justify-between">
           <div>
             <h1 className="text-2xl font-bold text-white">Inventario</h1>
-            <p className="text-slate-400 text-sm mt-0.5">{products.length} productos · {movements.length} movimientos registrados</p>
+            <p className="text-slate-400 text-sm mt-0.5">{formatCount(products.length, 'producto', 'productos')} · {formatCount(movements.length, 'movimiento registrado', 'movimientos registrados')}</p>
           </div>
           <Button onClick={() => { setAdjust(true); setAdjProd(products[0]?.id ?? '') }}>
             <Plus className="w-4 h-4" />
@@ -109,20 +111,10 @@ export function InventoryClient({ products, movements }: InventoryClientProps) {
 
         {/* Stats strip */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          {[
-            { label: 'Productos totales',     value: products.length,    color: 'cyan',    icon: '📦' },
-            { label: 'Stock bajo / sin stock', value: lowStock.length,    color: 'amber',   icon: '⚠' },
-            { label: 'Total entradas',         value: totalEntradas,      color: 'emerald', icon: '↑' },
-            { label: 'Total salidas',          value: totalSalidas,       color: 'rose',    icon: '↓' },
-          ].map(s => (
-            <div key={s.label} className={`bg-${s.color}-500/5 border border-${s.color}-500/20 rounded-2xl p-4 flex items-center gap-3`}>
-              <div className={`w-9 h-9 rounded-xl bg-${s.color}-500/20 flex items-center justify-center text-base shrink-0`}>{s.icon}</div>
-              <div>
-                <p className="text-xl font-bold text-white">{s.value}</p>
-                <p className={`text-xs text-${s.color}-400`}>{s.label}</p>
-              </div>
-            </div>
-          ))}
+          <StatTile label="Productos totales"      value={products.length} tone="cyan"    icon="📦" />
+          <StatTile label="Stock bajo / sin stock" value={lowStock.length} tone="amber"   icon="⚠" />
+          <StatTile label="Total entradas"         value={totalEntradas}   tone="emerald" icon="↑" />
+          <StatTile label="Total salidas"          value={totalSalidas}    tone="rose"    icon="↓" />
         </div>
 
         {/* Low stock alert */}
@@ -339,7 +331,7 @@ export function InventoryClient({ products, movements }: InventoryClientProps) {
                 <input
                   name="quantity"
                   type="number"
-                  min="1"
+                  min={adjType === 'adjustment' ? 0 : 1}
                   step="1"
                   value={adjQty}
                   onChange={e => setAdjQty(e.target.value)}

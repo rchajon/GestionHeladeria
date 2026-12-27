@@ -2,7 +2,7 @@
 
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogBody, DialogFooter } from './dialog'
 import { Button } from './button'
-import { AlertTriangle, Info, Trash2 } from 'lucide-react'
+import { Info, Trash2 } from 'lucide-react'
 
 interface ConfirmDialogProps {
   open:         boolean

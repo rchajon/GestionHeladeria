@@ -1,7 +1,7 @@
 import type { Metadata } from 'next'
 import { createClient } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
-import type { Profile, UserRole } from '@/lib/database.types'
+import type { Profile } from '@/lib/database.types'
 import { ProfileClient } from '@/components/profile/profile-client'
 
 export const metadata: Metadata = { title: 'Mi Perfil – Helados Sombrilla' }

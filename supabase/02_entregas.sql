@@ -1,6 +1,5 @@
 -- ============================================================
--- DELIVERY EVENTS — Historial de Entregas
--- Ejecuta este SQL en Supabase > SQL Editor
+-- HISTORIAL DE ENTREGAS
 -- ============================================================
 
 -- 1. Crear tabla de eventos de entrega
@@ -20,13 +19,12 @@ create index if not exists idx_delivery_events_created on public.delivery_events
 -- 3. RLS
 alter table public.delivery_events enable row level security;
 
+drop policy if exists "delivery_events_select_admin" on public.delivery_events;
 create policy "delivery_events_select_admin"
   on public.delivery_events for select
   using (public.get_my_role() = 'admin');
 
+drop policy if exists "delivery_events_insert_admin" on public.delivery_events;
 create policy "delivery_events_insert_admin"
   on public.delivery_events for insert
   with check (public.get_my_role() = 'admin');
-
--- 4. Verificar
-select * from public.delivery_events order by created_at desc limit 10;

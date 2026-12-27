@@ -1,9 +1,10 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import type { Product, ProductionRecord } from '@/lib/database.types'
 import { formatDate } from '@/lib/utils'
+import { useServerState } from '@/lib/use-server-state'
 import { useDebounce } from '@/lib/use-debounce'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -13,6 +14,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogBody, DialogFoo
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell, TableEmpty } from '@/components/ui/table'
 import { Pagination } from '@/components/ui/pagination'
 import { SearchInput } from '@/components/ui/search-input'
+import { StatTile } from '@/components/ui/stat-tile'
 import { useToast } from '@/components/ui/toast'
 import { registerProduction } from '@/actions/production'
 import { Factory, Plus, TrendingUp } from 'lucide-react'
@@ -28,7 +30,7 @@ const PAGE_SIZE = 15
 
 export function ProductionClient({ records: initialRecords, products }: ProductionClientProps) {
   const router = useRouter()
-  const [records, setRecords]           = useState(initialRecords)
+  const [records, setRecords]           = useServerState(initialRecords)
   const [open, setOpen]                 = useState(false)
   const [loading, setLoading]           = useState(false)
   const [page, setPage]                 = useState(1)
@@ -39,8 +41,6 @@ export function ProductionClient({ records: initialRecords, products }: Producti
   const [batchNotes, setBatchNotes]     = useState('')
   const [producedAt, setProducedAt]     = useState(new Date().toISOString().slice(0, 10))
 
-  // Sync with server data after router.refresh()
-  useEffect(() => { setRecords(initialRecords) }, [initialRecords])
   const { show, ToastComponent }        = useToast()
 
   const debouncedSearch = useDebounce(search, 250)
@@ -130,17 +130,10 @@ export function ProductionClient({ records: initialRecords, products }: Producti
         </div>
 
         {/* Stats strip */}
-        <div className="grid grid-cols-3 gap-4">
-          {[
-            { label: 'Lotes hoy',       value: todayRecs.length, color: 'cyan'    },
-            { label: 'Unidades hoy',    value: todayTotal,       color: 'emerald' },
-            { label: 'Total registros', value: records.length,   color: 'slate'   },
-          ].map(s => (
-            <div key={s.label} className={`bg-${s.color}-500/5 border border-${s.color}-500/20 rounded-2xl p-4 text-center`}>
-              <p className="text-2xl font-bold text-white">{s.value}</p>
-              <p className="text-xs text-slate-400 mt-0.5">{s.label}</p>
-            </div>
-          ))}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <StatTile label="Lotes hoy"       value={todayRecs.length} tone="cyan"    icon="🏭" />
+          <StatTile label="Unidades hoy"    value={todayTotal}       tone="emerald" icon="📦" />
+          <StatTile label="Total registros" value={records.length}   tone="violet"  icon="📋" />
         </div>
 
         {/* Top products this month */}

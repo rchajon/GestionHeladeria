@@ -9,7 +9,7 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
 }
 
-/** Format currency in MXN */
+/** Moneda en quetzales */
 export function formatCurrency(amount: number): string {
   return new Intl.NumberFormat('es-GT', {
     style:    'currency',
@@ -17,10 +17,21 @@ export function formatCurrency(amount: number): string {
   }).format(amount)
 }
 
-/** Format date to readable Spanish string (Guatemala locale) */
+/** "1 pedido", "2 pedidos" */
+export function formatCount(n: number, singular: string, plural: string): string {
+  return `${n} ${n === 1 ? singular : plural}`
+}
+
+/**
+ * Fecha corta, siempre en la hora de Guatemala.
+ * Una fecha sin hora (2026-05-20) ya es un día del calendario: JavaScript la toma como
+ * medianoche en UTC, y convertirla la mostraría un día antes.
+ */
 export function formatDate(dateStr: string): string {
+  const soloFecha = /^\d{4}-\d{2}-\d{2}$/.test(dateStr)
   return new Intl.DateTimeFormat('es-GT', {
     year: 'numeric', month: 'short', day: 'numeric',
+    timeZone: soloFecha ? 'UTC' : 'America/Guatemala',
   }).format(new Date(dateStr))
 }
 

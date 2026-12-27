@@ -178,11 +178,12 @@ function SidebarContent({
 }
 
 export function Sidebar(props: SidebarProps) {
-  const [open, setOpen] = useState(false)
   const pathname = usePathname()
 
-  // Close drawer on route change
-  useEffect(() => { setOpen(false) }, [pathname])
+  // El menú del teléfono queda abierto solo en la página donde se abrió.
+  const [openAt, setOpenAt] = useState<string | null>(null)
+  const open    = openAt === pathname
+  const setOpen = (value: boolean) => setOpenAt(value ? pathname : null)
 
   // Prevent scroll when drawer is open
   useEffect(() => {
@@ -196,7 +197,7 @@ export function Sidebar(props: SidebarProps) {
       {/* ── Mobile toggle button ── */}
       <button
         className="lg:hidden fixed top-3.5 left-4 z-50 w-9 h-9 flex items-center justify-center rounded-xl bg-slate-900/90 border border-slate-800 text-slate-400 hover:text-white transition shadow-lg"
-        onClick={() => setOpen(prev => !prev)}
+        onClick={() => setOpen(!open)}
         aria-label={open ? 'Cerrar menú' : 'Abrir menú'}
       >
         {open ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
