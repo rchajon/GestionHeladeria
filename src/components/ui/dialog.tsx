@@ -10,11 +10,11 @@ interface DialogProps {
   children: React.ReactNode
 }
 
-export function Dialog({ open, onClose, children }: DialogProps) {
-  const [mounted, setMounted] = React.useState(false)
+const noSubscription = () => () => {}
 
-  // Only render portal on client
-  React.useEffect(() => { setMounted(true) }, [])
+export function Dialog({ open, onClose, children }: DialogProps) {
+  // El portal necesita document.body, que en el servidor no existe.
+  const mounted = React.useSyncExternalStore(noSubscription, () => true, () => false)
 
   // Close on Escape
   React.useEffect(() => {

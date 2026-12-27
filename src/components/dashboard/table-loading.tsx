@@ -1,6 +1,6 @@
-export default function TablePageLoading({ title = 'Cargando...' }: { title?: string }) {
+export default function TablePageLoading() {
   return (
-    <div className="space-y-6 animate-pulse">
+    <div className="space-y-6 animate-pulse" role="status" aria-label="Cargando">
       <div className="flex items-center justify-between">
         <div>
           <div className="h-7 w-40 bg-slate-800 rounded-xl mb-2" />
@@ -26,7 +26,7 @@ export default function TablePageLoading({ title = 'Cargando...' }: { title?: st
               <tr key={i} className="border-b border-slate-800/60">
                 {[...Array(5)].map((_, j) => (
                   <td key={j} className="py-3 px-4 first:pl-6">
-                    <div className="h-4 bg-slate-800 rounded-full" style={{ width: `${50 + Math.random() * 40}%` }} />
+                    <div className="h-4 bg-slate-800 rounded-full" style={{ width: `${50 + ((i * 5 + j) * 17) % 40}%` }} />
                   </td>
                 ))}
               </tr>

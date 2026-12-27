@@ -4,18 +4,12 @@ import {
   AreaChart, Area, BarChart, Bar, PieChart, Pie, Cell,
   XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend,
 } from 'recharts'
-import { formatCurrency } from '@/lib/utils'
+import { formatCount, formatCurrency } from '@/lib/utils'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface RevenuePoint  { month: string; revenue: number; orders: number }
 interface ProductPoint  { name: string; sold: number; revenue: number }
 interface StatusPoint   { name: string; value: number; color: string }
-
-interface DashboardChartsProps {
-  revenueData:  RevenuePoint[]
-  productsData: ProductPoint[]
-  statusData:   StatusPoint[]
-}
 
 // ─── Tooltip styles ───────────────────────────────────────────────────────────
 const tooltipStyle = {
@@ -39,10 +33,10 @@ export function RevenueChart({ data }: { data: RevenuePoint[] }) {
         </defs>
         <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
         <XAxis dataKey="month" tick={{ fill: '#64748b', fontSize: 11 }} axisLine={false} tickLine={false} />
-        <YAxis tickFormatter={v => `$${(v / 1000).toFixed(0)}k`} tick={{ fill: '#64748b', fontSize: 11 }} axisLine={false} tickLine={false} />
+        <YAxis tickFormatter={v => v >= 1000 ? `Q${v / 1000}k` : `Q${v}`} tick={{ fill: '#64748b', fontSize: 11 }} axisLine={false} tickLine={false} />
         <Tooltip
           contentStyle={tooltipStyle}
-          formatter={(value, _name) => {
+          formatter={(value) => {
           const v = typeof value === 'number' ? value : 0
           return [formatCurrency(v), 'Ingresos']
         }}
@@ -83,8 +77,8 @@ export function OrdersStatusChart({ data }: { data: StatusPoint[] }) {
           data={data}
           cx="50%"
           cy="50%"
-          innerRadius={60}
-          outerRadius={90}
+          innerRadius="58%"
+          outerRadius="88%"
           paddingAngle={3}
           dataKey="value"
         >
@@ -97,7 +91,7 @@ export function OrdersStatusChart({ data }: { data: StatusPoint[] }) {
           formatter={(value, _name, item) => {
           const v = typeof value === 'number' ? value : 0
           const payload = item?.payload as StatusPoint | undefined
-          return [`${v} pedidos`, payload?.name ?? '']
+          return [formatCount(v, 'pedido', 'pedidos'), payload?.name ?? '']
         }}
         />
         <Legend
