@@ -1,32 +1,25 @@
 'use client'
 
-import { useState, useEffect } from 'react'
-import type { Order } from '@/lib/database.types'
+import { useState } from 'react'
+import type { DeliveryEvent, Order } from '@/lib/database.types'
 import { formatCurrency, formatDate } from '@/lib/utils'
+import { useServerState } from '@/lib/use-server-state'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell, TableEmpty } from '@/components/ui/table'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogBody } from '@/components/ui/dialog'
+import { StatTile } from '@/components/ui/stat-tile'
 import { useToast } from '@/components/ui/toast'
 import { updateOrderStatus } from '@/actions/orders'
-import { Truck, CheckCircle2, Clock, Package, MapPin, History, X } from 'lucide-react'
+import { Truck, CheckCircle2, Package, MapPin, History } from 'lucide-react'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface DeliveryOrder extends Order { client_name: string }
 
-interface DeliveryEvent {
-  id:         string
-  order_id:   string
-  status:     'in_delivery' | 'delivered'
-  notes:      string | null
-  changed_by: string | null
-  created_at: string
-  admin_name?: string
-}
-
 interface DeliveriesClientProps {
   orders:         DeliveryOrder[]
-  history:        DeliveryOrder[]        // delivered orders for history panel
+  history:        DeliveryOrder[]        // las últimas entregas, para el panel de historial
+  deliveredCount: number                 // todas las entregas, no solo las que se listan
   deliveryEvents: DeliveryEvent[]        // all events for timeline
 }
 
@@ -127,16 +120,13 @@ function DeliveryRow({
 }
 
 // ─── Main component ───────────────────────────────────────────────────────────
-export function DeliveriesClient({ orders: initialOrders, history, deliveryEvents }: DeliveriesClientProps) {
-  const [orders, setOrders]         = useState(initialOrders)
+export function DeliveriesClient({ orders: initialOrders, history, deliveredCount, deliveryEvents }: DeliveriesClientProps) {
+  const [orders, setOrders]         = useServerState(initialOrders)
   const [loading, setLoading]       = useState<string | null>(null)
   const [historyOpen, setHistory]   = useState(false)
   const [noteModal, setNoteModal]   = useState<{ orderId: string; status: 'in_delivery' | 'delivered' } | null>(null)
   const [noteText, setNoteText]     = useState('')
   const { show, ToastComponent }    = useToast()
-
-  // Sync with server data after router.refresh()
-  useEffect(() => { setOrders(initialOrders) }, [initialOrders])
 
   const pending = orders.filter(o => o.status === 'paid')
   const enroute = orders.filter(o => o.status === 'in_delivery')
@@ -152,7 +142,7 @@ export function DeliveriesClient({ orders: initialOrders, history, deliveryEvent
 
   async function executeStatusChange(orderId: string, newStatus: 'in_delivery' | 'delivered', notes: string) {
     setLoading(orderId)
-    const result = await updateOrderStatus(orderId, newStatus)
+    const result = await updateOrderStatus(orderId, newStatus, notes)
     setLoading(null)
     if (!result.success) { show(result.error, 'error'); return }
 
@@ -187,27 +177,15 @@ export function DeliveriesClient({ orders: initialOrders, history, deliveryEvent
           </div>
           <Button variant="outline" onClick={() => setHistory(true)}>
             <History className="w-4 h-4" />
-            Historial ({history.length})
+            Historial
           </Button>
         </div>
 
         {/* Stats */}
-        <div className="grid grid-cols-3 gap-4">
-          {[
-            { label: 'Listos para enviar', value: pending.length,  color: 'emerald', icon: '✓'   },
-            { label: 'En tránsito',        value: enroute.length,  color: 'blue',    icon: '🚚'  },
-            { label: 'Entregados (total)', value: history.length,  color: 'cyan',    icon: '📦'  },
-          ].map(s => (
-            <div key={s.label} className={`bg-${s.color}-500/5 border border-${s.color}-500/20 rounded-2xl p-4 flex items-center gap-4`}>
-              <div className={`w-10 h-10 rounded-xl bg-${s.color}-500/20 flex items-center justify-center text-xl shrink-0`}>
-                {s.icon}
-              </div>
-              <div>
-                <p className="text-xl font-bold text-white">{s.value}</p>
-                <p className={`text-xs text-${s.color}-400`}>{s.label}</p>
-              </div>
-            </div>
-          ))}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <StatTile label="Listos para enviar" value={pending.length} tone="emerald" icon="✓" />
+          <StatTile label="En tránsito"        value={enroute.length} tone="blue"    icon="🚚" />
+          <StatTile label="Entregados (total)" value={deliveredCount} tone="cyan"    icon="📦" />
         </div>
 
         {/* Listos para enviar */}
@@ -278,7 +256,7 @@ export function DeliveriesClient({ orders: initialOrders, history, deliveryEvent
                 <History className="w-5 h-5" />
               </div>
               <DialogTitle>Historial de Entregas</DialogTitle>
-              <span className="ml-auto text-xs text-slate-500 bg-slate-800 px-2.5 py-1 rounded-full">{history.length} entregas</span>
+              <span className="ml-auto text-xs text-slate-500 bg-slate-800 px-2.5 py-1 rounded-full">Últimas {history.length}</span>
             </div>
           </DialogHeader>
           <DialogBody className="p-0">

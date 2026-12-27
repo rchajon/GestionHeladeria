@@ -1,8 +1,9 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import type { Profile, Order } from '@/lib/database.types'
-import { formatCurrency, formatDate, ORDER_STATUS_CONFIG } from '@/lib/utils'
+import { formatCount, formatCurrency, formatDate, ORDER_STATUS_CONFIG } from '@/lib/utils'
+import { useServerState } from '@/lib/use-server-state'
 import { useDebounce } from '@/lib/use-debounce'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -31,7 +32,7 @@ interface ClientsClientProps {
 const PAGE_SIZE = 10
 
 export function ClientsClient({ clients: initialClients, allOrders }: ClientsClientProps) {
-  const [clients, setClients]       = useState(initialClients)
+  const [clients, setClients]       = useServerState(initialClients)
   const [search, setSearch]         = useState('')
   const [page, setPage]             = useState(1)
   const [editModal, setEdit]        = useState<ClientWithStats | null>(null)
@@ -39,9 +40,6 @@ export function ClientsClient({ clients: initialClients, allOrders }: ClientsCli
   const [historyClient, setHistory] = useState<ClientWithStats | null>(null)
   const [loading, setLoading]       = useState(false)
   const { show, ToastComponent }    = useToast()
-
-  // Sync with server data after router.refresh()
-  useEffect(() => { setClients(initialClients) }, [initialClients])
 
   const debouncedSearch = useDebounce(search, 250)
 
@@ -229,7 +227,7 @@ export function ClientsClient({ clients: initialClients, allOrders }: ClientsCli
                 ) : (
                   <>
                     <div className="px-6 py-3 border-b border-slate-800 flex justify-between text-xs text-slate-500">
-                      <span>{clientOrders.length} pedidos en total</span>
+                      <span>{formatCount(clientOrders.length, 'pedido', 'pedidos')} en total</span>
                       <span className="text-emerald-400 font-semibold">
                         Total: {formatCurrency(clientOrders.filter(o => ['paid','in_delivery','delivered'].includes(o.status)).reduce((s, o) => s + o.total_amount, 0))}
                       </span>

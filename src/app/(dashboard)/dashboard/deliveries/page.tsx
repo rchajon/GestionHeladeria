@@ -1,7 +1,7 @@
 import type { Metadata } from 'next'
 import { createClient } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
-import type { Order, Profile, UserRole } from '@/lib/database.types'
+import type { DeliveryEvent, Order, Profile, UserRole } from '@/lib/database.types'
 import { DeliveriesClient } from '@/components/deliveries/deliveries-client'
 
 export const metadata: Metadata = { title: 'Entregas – Helados Sombrilla Artesanal' }
@@ -23,9 +23,9 @@ export default async function DeliveriesPage() {
     .order('updated_at', { ascending: false })
 
   // ── Delivery history (delivered orders) ────────────────────────────────────
-  const { data: historyRaw } = await supabase
+  const { data: historyRaw, count: deliveredCount } = await supabase
     .from('orders')
-    .select('*')
+    .select('*', { count: 'exact' })
     .eq('status', 'delivered')
     .order('updated_at', { ascending: false })
     .limit(100)
@@ -38,6 +38,7 @@ export default async function DeliveriesPage() {
 
   const activeOrders  = (activeRaw  ?? []) as Order[]
   const historyOrders = (historyRaw ?? []) as Order[]
+  const events        = (eventsRaw  ?? []) as DeliveryEvent[]
   const allOrders     = [...activeOrders, ...historyOrders]
 
   // ── Enrich with client names ───────────────────────────────────────────────
@@ -54,7 +55,7 @@ export default async function DeliveriesPage() {
   }
 
   // ── Enrich admin names for events ─────────────────────────────────────────
-  const adminIds = [...new Set((eventsRaw ?? []).map((e: any) => e.changed_by).filter(Boolean))]
+  const adminIds = [...new Set(events.map(e => e.changed_by).filter(Boolean))]
   let adminMap: Record<string, string> = {}
 
   if (adminIds.length > 0) {
@@ -67,12 +68,13 @@ export default async function DeliveriesPage() {
 
   const enrichActive  = activeOrders.map(o  => ({ ...o,  client_name: profileMap[o.client_id]  ?? '—' }))
   const enrichHistory = historyOrders.map(o => ({ ...o,  client_name: profileMap[o.client_id]  ?? '—' }))
-  const enrichEvents  = (eventsRaw ?? []).map((e: any) => ({ ...e, admin_name: adminMap[e.changed_by] ?? '—' }))
+  const enrichEvents  = events.map(e => ({ ...e, admin_name: adminMap[e.changed_by ?? ''] ?? '—' }))
 
   return (
     <DeliveriesClient
       orders={enrichActive}
       history={enrichHistory}
+      deliveredCount={deliveredCount ?? enrichHistory.length}
       deliveryEvents={enrichEvents}
     />
   )

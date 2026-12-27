@@ -1,13 +1,13 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
-import { createClient } from '@/lib/supabase/server'
+import { z } from 'zod'
+import { databaseMessage } from '@/lib/database-error'
+import { createAdminClient, createClient } from '@/lib/supabase/server'
 import type { ActionResult } from '@/lib/database.types'
 
-// ──────────────────────────────────────────────────────────────────────────────
-// Fake payment gateway simulation
-// ──────────────────────────────────────────────────────────────────────────────
-interface FakeGatewayResult {
+// ─── Pasarela simulada ────────────────────────────────────────────────────────
+interface GatewayResult {
   approved:       boolean
   code:           string
   message:        string
@@ -15,162 +15,94 @@ interface FakeGatewayResult {
   processed_at:   string
 }
 
-function simulateCardPayment(cardNumber: string): FakeGatewayResult {
-  // Cards ending in 0000 or 9999 are forced to fail (for testing)
-  const last4     = cardNumber.replace(/\s/g, '').slice(-4)
-  const isDeclined = last4 === '0000' || last4 === '9999'
+/** Rechaza las tarjetas que terminan en 0000 o 9999, para poder probar los dos casos. */
+function simulateCardPayment(cardNumber: string): GatewayResult {
+  const last4    = cardNumber.slice(-4)
+  const declined = last4 === '0000' || last4 === '9999'
 
   return {
-    approved:       !isDeclined,
-    code:           isDeclined ? 'DECLINED' : 'APPROVED',
-    message:        isDeclined ? 'Insufficient funds or card declined.' : 'Payment approved.',
-    transaction_id: `TXN-${Date.now()}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`,
+    approved:       !declined,
+    code:           declined ? 'DECLINED' : 'APPROVED',
+    message:        declined ? 'Fondos insuficientes o tarjeta rechazada.' : 'Pago aprobado.',
+    transaction_id: `TXN-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
     processed_at:   new Date().toISOString(),
   }
 }
 
-// ──────────────────────────────────────────────────────────────────────────────
-// Simulate online card payment
-// ──────────────────────────────────────────────────────────────────────────────
-export async function processCardPayment(payload: {
-  order_id:    string
-  amount:      number
-  card_number: string
-  card_holder: string
-  expiry:      string
-  cvv:         string
-}): Promise<ActionResult<FakeGatewayResult>> {
+// ─── Pago con tarjeta ─────────────────────────────────────────────────────────
+const CardSchema = z.object({
+  order_id:    z.uuid('Selecciona un pedido.'),
+  card_number: z.string().transform((v) => v.replace(/\s/g, '')).pipe(z.string().regex(/^\d{13,19}$/, 'El número de tarjeta no es válido.')),
+  card_holder: z.string().trim().min(3, 'Escribe el nombre del titular.').max(100),
+  expiry:      z.string().regex(/^(0[1-9]|1[0-2])\/\d{2}$/, 'La fecha de vencimiento va como MM/AA.'),
+  cvv:         z.string().regex(/^\d{3,4}$/, 'El CVV no es válido.'),
+})
+
+export async function processCardPayment(payload: z.input<typeof CardSchema>): Promise<ActionResult<GatewayResult>> {
+  const parsed = CardSchema.safeParse(payload)
+  if (!parsed.success) return { success: false, error: parsed.error.issues[0].message }
+  const card = parsed.data
+
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
-  if (!user) return { success: false, error: 'Not authenticated.' }
+  if (!user) return { success: false, error: 'Inicia sesión de nuevo.' }
 
-  // Verify order belongs to user and is awaiting payment
-  const { data: orderRaw } = await supabase
-    .from('orders')
-    .select('id, status, total_amount, client_id')
-    .eq('id', payload.order_id)
-    .single()
+  const result = simulateCardPayment(card.card_number)
 
-  if (!orderRaw) return { success: false, error: 'Order not found.' }
-  const order = orderRaw as { id: string; status: string; total_amount: number; client_id: string }
-
-  if (order.status !== 'awaiting_payment') {
-    return { success: false, error: `Order is not awaiting payment (status: ${order.status}).` }
-  }
-
-  // Run fake gateway
-  const gatewayResult = simulateCardPayment(payload.card_number)
-  const last4          = payload.card_number.replace(/\s/g, '').slice(-4)
-
-  // Insert payment record (approved or rejected — we always record for audit)
-  const { error: paymentError } = await supabase.from('payments').insert({
-    order_id:         payload.order_id,
-    client_id:        user.id,
-    method:           'card',
-    amount:           payload.amount,
-    status:           gatewayResult.approved ? 'approved' : 'rejected',
-    card_last4:       last4,
-    card_holder:      payload.card_holder,
-    gateway_response: gatewayResult,
+  // Con la llave del servidor: si el navegador pudiera registrar este resultado,
+  // cualquiera marcaría su pedido como pagado. La base revisa que el pedido sea suyo.
+  const { error } = await createAdminClient().rpc('record_card_payment', {
+    p_order_id:         card.order_id,
+    p_user_id:          user.id,
+    p_approved:         result.approved,
+    p_card_last4:       card.card_number.slice(-4),
+    p_card_holder:      card.card_holder,
+    p_gateway_response: result,
   })
+  if (error) return { success: false, error: databaseMessage(error, 'No se pudo registrar el pago.') }
 
-  if (paymentError) return { success: false, error: 'Failed to record payment.' }
-
-  // If approved, update order status to 'paid'
-  if (gatewayResult.approved) {
-    await supabase
-      .from('orders')
-      .update({ status: 'paid', updated_at: new Date().toISOString() })
-      .eq('id', payload.order_id)
-  }
-
-  revalidatePath('/dashboard/orders')
-  revalidatePath('/dashboard/payments')
-
-  return { success: true, data: gatewayResult }
+  revalidatePayments()
+  return { success: true, data: result }
 }
 
-// ──────────────────────────────────────────────────────────────────────────────
-// Submit transfer voucher (client uploads receipt)
-// ──────────────────────────────────────────────────────────────────────────────
+// ─── Transferencia ────────────────────────────────────────────────────────────
 export async function submitTransferVoucher(payload: {
-  order_id:    string
-  amount:      number
-  reference:   string
-  voucher_url: string
+  order_id:     string
+  reference:    string
+  voucher_path: string
 }): Promise<ActionResult<{ payment_id: string }>> {
   const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) return { success: false, error: 'Not authenticated.' }
+  const { data, error } = await supabase.rpc('submit_transfer', {
+    p_order_id:     payload.order_id,
+    p_reference:    payload.reference,
+    p_voucher_path: payload.voucher_path,
+  })
+  if (error) return { success: false, error: databaseMessage(error, 'No se pudo enviar el comprobante.') }
 
-  const { data: paymentRaw, error } = await supabase
-    .from('payments')
-    .insert({
-      order_id:          payload.order_id,
-      client_id:         user.id,
-      method:            'transfer',
-      amount:            payload.amount,
-      status:            'pending',
-      voucher_url:       payload.voucher_url,
-      voucher_reference: payload.reference,
-    })
-    .select('id')
-    .single()
-
-  if (error || !paymentRaw) return { success: false, error: 'Failed to submit voucher.' }
-
-  const payment = paymentRaw as { id: string }
-  revalidatePath('/dashboard/orders')
-  return { success: true, data: { payment_id: payment.id } }
+  revalidatePayments()
+  return { success: true, data: { payment_id: data as string } }
 }
 
-// ──────────────────────────────────────────────────────────────────────────────
-// Admin: approve or reject a transfer payment
-// ──────────────────────────────────────────────────────────────────────────────
 export async function reviewTransferPayment(
-  paymentId: string,
-  decision:  'approved' | 'rejected',
-  adminNotes?: string
+  paymentId:   string,
+  decision:    'approved' | 'rejected',
+  adminNotes?: string,
 ): Promise<ActionResult> {
   const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) return { success: false, error: 'Not authenticated.' }
+  const { error } = await supabase.rpc('review_transfer', {
+    p_payment_id: paymentId,
+    p_approved:   decision === 'approved',
+    p_notes:      adminNotes ?? null,
+  })
+  if (error) return { success: false, error: databaseMessage(error, 'No se pudo revisar el pago.') }
 
-  const { data: paymentRaw } = await supabase
-    .from('payments')
-    .select('id, order_id, status')
-    .eq('id', paymentId)
-    .single()
-
-  if (!paymentRaw) return { success: false, error: 'Payment not found.' }
-  const payment = paymentRaw as { id: string; order_id: string; status: string }
-
-  if (payment.status !== 'pending') {
-    return { success: false, error: 'Payment has already been reviewed.' }
-  }
-
-  const { error } = await supabase
-    .from('payments')
-    .update({
-      status:      decision,
-      admin_notes: adminNotes ?? null,
-      reviewed_by: user.id,
-      reviewed_at: new Date().toISOString(),
-      updated_at:  new Date().toISOString(),
-    })
-    .eq('id', paymentId)
-
-  if (error) return { success: false, error: error.message }
-
-  // If approved, mark the order as paid
-  if (decision === 'approved') {
-    await supabase
-      .from('orders')
-      .update({ status: 'paid', updated_at: new Date().toISOString() })
-      .eq('id', payment.order_id)
-  }
-
-  revalidatePath('/dashboard/payments')
-  revalidatePath('/dashboard/orders')
+  revalidatePayments()
   return { success: true, data: null }
+}
+
+function revalidatePayments() {
+  revalidatePath('/dashboard')
+  revalidatePath('/dashboard/orders')
+  revalidatePath('/dashboard/payments')
+  revalidatePath('/dashboard/deliveries')
 }

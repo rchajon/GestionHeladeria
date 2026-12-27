@@ -1,9 +1,10 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import type { Product } from '@/lib/database.types'
-import { formatCurrency } from '@/lib/utils'
+import { formatCount, formatCurrency } from '@/lib/utils'
+import { useServerState } from '@/lib/use-server-state'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { FormField } from '@/components/ui/label'
@@ -35,7 +36,7 @@ const PAGE_SIZE = 10
 
 export function ProductsClient({ initialProducts }: { initialProducts: Product[] }) {
   const router = useRouter()
-  const [products, setProducts]   = useState(initialProducts)
+  const [products, setProducts]   = useServerState(initialProducts)
   const [search, setSearch]       = useState('')
   const [page, setPage]           = useState(1)
   const [modalOpen, setModalOpen] = useState(false)
@@ -43,9 +44,6 @@ export function ProductsClient({ initialProducts }: { initialProducts: Product[]
   const [form, setForm]           = useState<ProductFormData>(EMPTY_FORM)
   const [loading, setLoading]     = useState(false)
   const { show, ToastComponent }  = useToast()
-
-  // Sync with server data after router.refresh()
-  useEffect(() => { setProducts(initialProducts) }, [initialProducts])
 
   const filtered = products.filter(p =>
     p.name.toLowerCase().includes(search.toLowerCase()) ||
@@ -95,7 +93,6 @@ export function ProductsClient({ initialProducts }: { initialProducts: Product[]
         flavor:         String(formData.get('flavor')        ?? editing.flavor),
         price_per_unit: parseFloat(String(formData.get('price_per_unit') ?? editing.price_per_unit)),
         unit_label:     String(formData.get('unit_label')   ?? editing.unit_label),
-        stock:          parseInt(String(formData.get('stock')      ?? editing.stock), 10),
         min_stock:      parseInt(String(formData.get('min_stock')  ?? editing.min_stock), 10),
         updated_at:     new Date().toISOString(),
       }
@@ -125,7 +122,7 @@ export function ProductsClient({ initialProducts }: { initialProducts: Product[]
       <div className="flex items-center justify-between mb-6">
         <div>
           <h1 className="text-2xl font-bold text-white">Productos</h1>
-          <p className="text-slate-400 text-sm mt-0.5">{products.length} sabores registrados</p>
+          <p className="text-slate-400 text-sm mt-0.5">{formatCount(products.length, 'sabor registrado', 'sabores registrados')}</p>
         </div>
         <Button id="btn-create-product" onClick={openCreate}>
           <Plus className="w-4 h-4" />
@@ -249,9 +246,18 @@ export function ProductsClient({ initialProducts }: { initialProducts: Product[]
                 <FormField label="Precio por unidad" required>
                   <Input name="price_per_unit" type="number" step="0.01" min="0.01" defaultValue={form.price_per_unit} placeholder="85.00" required />
                 </FormField>
-                <FormField label="Stock inicial">
-                  <Input name="stock" type="number" min="0" defaultValue={form.stock} placeholder="0" />
-                </FormField>
+                {editing ? (
+                  <FormField label="Stock actual">
+                    <p className="py-2 text-sm text-slate-300">
+                      {editing.stock}
+                      <span className="block text-xs text-slate-500">Se cambia en Inventario o Producción.</span>
+                    </p>
+                  </FormField>
+                ) : (
+                  <FormField label="Stock inicial">
+                    <Input name="stock" type="number" min="0" defaultValue={form.stock} placeholder="0" />
+                  </FormField>
+                )}
                 <FormField label="Stock mínimo (alerta)">
                   <Input name="min_stock" type="number" min="0" defaultValue={form.min_stock} placeholder="10" />
                 </FormField>

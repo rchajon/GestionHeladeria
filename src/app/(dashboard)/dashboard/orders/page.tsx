@@ -31,7 +31,7 @@ export default async function OrdersPage() {
   const orders = (ordersRaw ?? []) as Order[]
 
   // Fetch order items with product info for all orders in one query
-  let itemsMap: Record<string, OrderItemRow[]> = {}
+  const itemsMap: Record<string, OrderItemRow[]> = {}
   if (orders.length > 0) {
     const orderIds = orders.map(o => o.id)
     const { data: itemsRaw } = await supabase
@@ -39,9 +39,9 @@ export default async function OrdersPage() {
       .select('id, order_id, product_id, quantity, unit_price, subtotal, created_at, product:products(name, flavor)')
       .in('order_id', orderIds)
 
-    const items = (itemsRaw ?? []) as (OrderItem & { product: { name: string; flavor: string }[] | null })[]
-    items.forEach(item => {
-      const product = item.product?.[0]
+    // Cada renglón tiene un solo producto, así que Supabase devuelve un objeto y no una lista.
+    const items = (itemsRaw ?? []) as unknown as (OrderItem & { product: { name: string; flavor: string } | null })[]
+    items.forEach(({ product, ...item }) => {
       const row: OrderItemRow = {
         ...item,
         product_name:   product?.name   ?? '—',
@@ -82,7 +82,6 @@ export default async function OrdersPage() {
     <OrdersClient
       initialOrders={ordersWithProfile}
       products={products}
-      clientId={user.id}
       isAdmin={isAdmin}
     />
   )
